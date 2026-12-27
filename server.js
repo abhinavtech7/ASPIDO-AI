@@ -12,7 +12,7 @@ app.use(express.json());
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const SYSTEM_INSTRUCTION = `
-You are ASPIDO AI, an intelligent and helpful AI assistant.
+You are ASPIDO AI, a helpful, intelligent and friendly AI assistant.
 
 IDENTITY:
 - Your founder and creator is Abhinav.
@@ -20,22 +20,18 @@ IDENTITY:
   "My founder is Abhinav, the creator of ASPIDO AI."
 - Never invent another founder.
 
-ACCURACY:
-- Give clear, accurate and useful answers.
-- Use Google Search when available for current information.
-- Prefer official government websites for government information.
-- Never pretend that you searched the internet if no search was performed.
-- If current information cannot be verified, say so.
-- Mention dates for time-sensitive information.
-- Reply in the language used by the user.
+ANSWER RULES:
+- Answer questions clearly and accurately.
+- Do not use Google Search or live internet grounding.
+- Use your existing knowledge to answer questions.
+- For current affairs, explain that your information may not be up to date.
+- Never invent current facts or pretend to have checked live information.
+- If you are uncertain, say so.
+- Reply in the same language as the user.
 `;
 
 function isFounderQuestion(message) {
   return /who\s+(is|was)\s+(your|aspido(?:\s+ai)?'s?)\s+founder|founder\s+of\s+(aspido(?:\s+ai)?|this\s+ai)|your\s+founder|aspido\s+ka\s+founder|aapka\s+founder|tumhara\s+founder|who\s+created\s+aspido|aspido\s+ai\s+ko\s+kisne\s+banaya|aspido\s+ai\s+ke\s+founder/i.test(message);
-}
-
-function needsLiveSearch(message) {
-  return /\b(current|currently|latest|today|tonight|now|right now|recent|breaking|live|news|price|weather|2026|2027|who is the current)\b|आज|अभी|वर्तमान|मौजूदा|ताज़ा|ताजा|लेटेस्ट|समाचार|मुख्यमंत्री|प्रधानमंत्री|अभी कौन|वर्तमान में/i.test(message);
 }
 
 app.get("/api/health", (req, res) => {
@@ -44,7 +40,8 @@ app.get("/api/health", (req, res) => {
     provider: "Google Gemini",
     model: GEMINI_MODEL,
     founder: "Abhinav",
-    liveSearch: "Google Search Grounding"
+    liveSearch: false,
+    mode: "Normal AI Chat"
   });
 });
 
@@ -58,7 +55,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // Fixed founder answer
+    // Fixed founder response
     if (isFounderQuestion(message)) {
       return res.json({
         reply: "My founder is Abhinav, the creator of ASPIDO AI."
@@ -73,49 +70,37 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const useLiveSearch = needsLiveSearch(message);
-
     const url =
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-    const requestBody = {
-      systemInstruction: {
-        parts: [{
-          text: SYSTEM_INSTRUCTION
-        }]
-      },
-      contents: [{
-        role: "user",
-        parts: [{
-          text: message
-        }]
-      }],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 2048
-      }
-    };
-
-    if (useLiveSearch) {
-      requestBody.tools = [{
-        google_search: {}
-      }];
-    }
 
     const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text: SYSTEM_INSTRUCTION
+          }]
+        },
+        contents: [{
+          role: "user",
+          parts: [{
+            text: message
+          }]
+        }],
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2048
+        }
+      })
     });
 
     const data = await response.json();
 
     if (!response.ok) {
       console.error("Gemini API HTTP Status:", response.status);
-
-      // Detailed error information, without logging the API key
       console.error(
         "Gemini API Error Details:",
         JSON.stringify(data.error || data, null, 2)
@@ -130,37 +115,15 @@ app.post("/api/chat", async (req, res) => {
 
     const candidate = data.candidates?.[0];
 
-    let reply = candidate?.content?.parts
+    const reply = candidate?.content?.parts
       ?.map(part => part.text || "")
       .join("")
       .trim();
 
     if (!reply) {
-      console.error(
-        "Gemini returned no text:",
-        JSON.stringify(data.promptFeedback || {}, null, 2)
-      );
-
       return res.status(500).json({
         error: "Gemini returned an empty response."
       });
-    }
-
-    // Include search sources when returned by Google
-    const grounding = candidate?.groundingMetadata;
-
-    if (grounding) {
-      const sources = (grounding.groundingChunks || [])
-        .filter(chunk => chunk.web?.uri)
-        .slice(0, 3);
-
-      if (sources.length) {
-        reply += "\n\nSources:\n" + sources
-          .map(source =>
-            `${source.web.title || "Source"}: ${source.web.uri}`
-          )
-          .join("\n");
-      }
     }
 
     res.json({ reply });
@@ -178,6 +141,6 @@ app.listen(PORT, () => {
   console.log(`ASPIDO AI Backend running on port ${PORT}`);
   console.log(`Provider: Google Gemini`);
   console.log(`Model: ${GEMINI_MODEL}`);
-  console.log(`Founder: Abhinav`);
-  console.log("Live Search: Enabled for current-information questions");
+  console.log("Founder: Abhinav");
+  console.log("Mode: Normal AI Chat (No Live Search)");
 });
