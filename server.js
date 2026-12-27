@@ -11,33 +11,29 @@ app.use(express.json());
 
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
-// ASPIDO AI identity
 const SYSTEM_INSTRUCTION = `
 You are ASPIDO AI, an intelligent and helpful AI assistant.
 
 IDENTITY:
 - Your founder and creator is Abhinav.
-- If asked "Who is your founder?", answer:
+- If asked who your founder is, answer:
   "My founder is Abhinav, the creator of ASPIDO AI."
 - Never invent another founder.
-- Do not confuse ASPIDO AI with other companies.
 
 ACCURACY:
 - Give clear, accurate and useful answers.
-- For current information, use Google Search when it is available.
+- Use Google Search when available for current information.
 - Prefer official government websites for government information.
 - Never pretend that you searched the internet if no search was performed.
-- If current information cannot be verified, clearly say so.
-- Mention dates when answering time-sensitive questions.
+- If current information cannot be verified, say so.
+- Mention dates for time-sensitive information.
 - Reply in the language used by the user.
 `;
 
-// Detect questions about ASPIDO AI's founder
 function isFounderQuestion(message) {
   return /who\s+(is|was)\s+(your|aspido(?:\s+ai)?'s?)\s+founder|founder\s+of\s+(aspido(?:\s+ai)?|this\s+ai)|your\s+founder|aspido\s+ka\s+founder|aapka\s+founder|tumhara\s+founder|who\s+created\s+aspido|aspido\s+ai\s+ko\s+kisne\s+banaya|aspido\s+ai\s+ke\s+founder/i.test(message);
 }
 
-// Detect questions that need fresh information
 function needsLiveSearch(message) {
   return /\b(current|currently|latest|today|tonight|now|right now|recent|breaking|live|news|price|weather|2026|2027|who is the current)\b|आज|अभी|वर्तमान|मौजूदा|ताज़ा|ताजा|लेटेस्ट|समाचार|मुख्यमंत्री|प्रधानमंत्री|अभी कौन|वर्तमान में/i.test(message);
 }
@@ -62,7 +58,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // Give a fixed, reliable answer about ASPIDO AI's founder
+    // Fixed founder answer
     if (isFounderQuestion(message)) {
       return res.json({
         reply: "My founder is Abhinav, the creator of ASPIDO AI."
@@ -100,7 +96,6 @@ app.post("/api/chat", async (req, res) => {
       }
     };
 
-    // Enable Google Search only for questions needing fresh information
     if (useLiveSearch) {
       requestBody.tools = [{
         google_search: {}
@@ -118,13 +113,18 @@ app.post("/api/chat", async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
+      console.error("Gemini API HTTP Status:", response.status);
+
+      // Detailed error information, without logging the API key
       console.error(
-        "Gemini API Error:",
-        data.error?.message || response.status
+        "Gemini API Error Details:",
+        JSON.stringify(data.error || data, null, 2)
       );
 
       return res.status(response.status).json({
-        error: data.error?.message || "Gemini API request failed."
+        error: data.error?.message || "Gemini API request failed.",
+        code: data.error?.code || response.status,
+        status: data.error?.status || "UNKNOWN"
       });
     }
 
@@ -136,28 +136,28 @@ app.post("/api/chat", async (req, res) => {
       .trim();
 
     if (!reply) {
+      console.error(
+        "Gemini returned no text:",
+        JSON.stringify(data.promptFeedback || {}, null, 2)
+      );
+
       return res.status(500).json({
         error: "Gemini returned an empty response."
       });
     }
 
-    // Add sources when Google Search was actually used
+    // Include search sources when returned by Google
     const grounding = candidate?.groundingMetadata;
 
     if (grounding) {
-      const queries = grounding.webSearchQueries || [];
       const sources = (grounding.groundingChunks || [])
         .filter(chunk => chunk.web?.uri)
         .slice(0, 3);
 
-      if (queries.length) {
-        reply += "\n\nLive searches: " + queries.join("; ");
-      }
-
       if (sources.length) {
         reply += "\n\nSources:\n" + sources
           .map(source =>
-            `${source.web.title || source.web.domain}: ${source.web.uri}`
+            `${source.web.title || "Source"}: ${source.web.uri}`
           )
           .join("\n");
       }
@@ -179,5 +179,5 @@ app.listen(PORT, () => {
   console.log(`Provider: Google Gemini`);
   console.log(`Model: ${GEMINI_MODEL}`);
   console.log(`Founder: Abhinav`);
-  console.log(`Live Search: Enabled for current-information questions`);
+  console.log("Live Search: Enabled for current-information questions");
 });
