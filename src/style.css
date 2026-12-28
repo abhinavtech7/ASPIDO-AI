@@ -890,3 +890,122 @@ button {
   transform: translateX(25px) scale(1.2);
   filter: drop-shadow(0 0 30px #258cff);
 }
+
+/* ASPIDO AI FOUNDER SECTION */
+
+.founder-section {
+  width: 100%;
+  margin: 35px 0;
+  padding: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 45px;
+  background: linear-gradient(135deg, #101d36, #0b1428);
+  border: 1px solid rgba(55, 145, 255, 0.25);
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.founder-image-box {
+  width: 250px;
+  height: 290px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.founder-glow {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: #087bff;
+  filter: blur(75px);
+  opacity: 0.35;
+}
+
+.founder-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 18px;
+  border: 2px solid #258cff;
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 0 30px #087bff44;
+}
+
+.founder-info {
+  max-width: 600px;
+  position: relative;
+  z-index: 2;
+}
+
+.founder-label {
+  color: #52baff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.founder-info h2 {
+  color: #fff;
+  font-size: 30px;
+  margin: 15px 0;
+}
+
+.founder-info h2 span {
+  color: #48aaff;
+}
+
+.founder-info h3 {
+  color: #fff;
+  font-size: 25px;
+  margin: 10px 0;
+}
+
+.founder-role {
+  color: #55baff;
+  font-weight: 700;
+  margin-bottom: 15px;
+}
+
+.founder-description {
+  color: #b5c6df;
+  line-height: 1.8;
+  font-size: 14px;
+}
+
+.founder-tag {
+  display: inline-block;
+  margin-top: 20px;
+  padding: 10px 16px;
+  border-radius: 30px;
+  color: #65c5ff;
+  background: #087bff20;
+  border: 1px solid #258cff66;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 650px) {
+  .founder-section {
+    flex-direction: column;
+    text-align: center;
+    padding: 25px 18px;
+    gap: 20px;
+  }
+
+  .founder-image-box {
+    width: 210px;
+    height: 230px;
+  }
+
+  .founder-info h2 {
+    font-size: 24px;
+  }
+}

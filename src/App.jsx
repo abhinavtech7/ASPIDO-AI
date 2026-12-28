@@ -386,6 +386,34 @@ export default function App() {
                 <br />with ASPIDO →
               </div>
             </footer>
+                      <section className="founder-section">
+              <div className="founder-image-box">
+                <div className="founder-glow"></div>
+                <img
+                  src="/founder.png"
+                  alt="Abhinav"
+                  className="founder-image"
+                />
+              </div>
+
+              <div className="founder-info">
+                <span className="founder-label">✦ MEET THE FOUNDER</span>
+                <h2>The Vision Behind <span>ASPIDO</span></h2>
+                <h3>Abhinav</h3>
+                <p className="founder-role">
+                  Founder & Creator of ASPIDO AI
+                </p>
+                <p className="founder-description">
+                  ASPIDO AI was created with a vision to bring powerful
+                  artificial intelligence tools together in one platform.
+                  Our mission is to make AI accessible, creative and useful
+                  for everyone.
+                </p>
+                <div className="founder-tag">
+                  🚀 Building the Future with AI
+                </div>
+              </div>
+            </section>
           </>
         ) : (
           <section style={{ padding: "35px" }}>
