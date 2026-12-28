@@ -139,7 +139,7 @@ app.post("/api/chat", async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`ASPIDO AI Backend running on port ${PORT}`);
-  console.log(`Provider: Google Gemini`);
+  console.log("Provider: Google Gemini");
   console.log(`Model: ${GEMINI_MODEL}`);
   console.log("Founder: Abhinav");
   console.log("Mode: Normal AI Chat (No Live Search)");
