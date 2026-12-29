@@ -570,7 +570,7 @@ export default function App() {
 
             <div style={{
               display: "grid",
-              gridTemplateColumns: "minmax(180px, 230px) minmax(0, 1fr)",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
               gap: "15px",
               flex: 1
             }}>
