@@ -4,7 +4,7 @@ import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
+  apiKey:  "AIzaSyA8l6Ityudee0uAOT0HBPGKEqdPTjZhLDg",
   authDomain: "ai-world-plus.firebaseapp.com",
   projectId: "ai-world-plus",
   storageBucket: "ai-world-plus.firebasestorage.app",
