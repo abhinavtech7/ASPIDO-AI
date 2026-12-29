@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from "react";
 
-import { auth } from "./firebase";
+import { auth, db } from "./firebase";
 
 import {
   createUserWithEmailAndPassword,
@@ -10,6 +10,17 @@ import {
   updateProfile,
   onAuthStateChanged
 } from "firebase/auth";
+
+import {
+  collection,
+  doc,
+  getDocs,
+  query,
+  orderBy,
+  setDoc,
+  deleteDoc,
+  serverTimestamp
+} from "firebase/firestore";
 
 const navigation = [
   ["⌂", "Home"],
@@ -40,22 +51,27 @@ const tools = [
   ["♛", "Upgrade Center", "Get Premium", "gold"],
 ];
 
+const welcomeMessage = {
+  role: "assistant",
+  content: "Hello! I am ASPIDO AI. How can I help you today?",
+};
+
 export default function App() {
   const [active, setActive] = useState("Home");
   const [search, setSearch] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
 
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      content: "Hello! I am ASPIDO AI. How can I help you today?",
-    },
-  ]);
-
+  const [messages, setMessages] = useState([welcomeMessage]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Firebase Authentication States
+  // Chat History
+  const [chats, setChats] = useState([]);
+  const [activeChatId, setActiveChatId] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
+
+  // Firebase Authentication
   const [user, setUser] = useState(null);
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState("signup");
@@ -65,10 +81,48 @@ export default function App() {
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Check login status
+  // Load account chats whenever login status changes
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
+      setChats([]);
+      setActiveChatId(null);
+      setMessages([welcomeMessage]);
+
+      if (!currentUser) return;
+
+      setHistoryLoading(true);
+      setChatError("");
+
+      try {
+        const chatsRef = collection(
+          db,
+          "users",
+          currentUser.uid,
+          "chats"
+        );
+
+        const chatsQuery = query(
+          chatsRef,
+          orderBy("updatedAt", "desc")
+        );
+
+        const snapshot = await getDocs(chatsQuery);
+
+        const savedChats = snapshot.docs.map((chatDoc) => ({
+          id: chatDoc.id,
+          ...chatDoc.data()
+        }));
+
+        setChats(savedChats);
+      } catch (error) {
+        console.error("Chat history loading error:", error);
+        setChatError(
+          "Could not load chat history. Please check Firestore Rules."
+        );
+      } finally {
+        setHistoryLoading(false);
+      }
     });
 
     return () => unsubscribe();
@@ -102,9 +156,7 @@ export default function App() {
         }
 
         setUser(auth.currentUser || result.user);
-        setAuthMessage("Account created successfully!");
         setShowAuth(false);
-
       } else {
         await signInWithEmailAndPassword(
           auth,
@@ -117,7 +169,6 @@ export default function App() {
       }
 
       setAuthPassword("");
-
     } catch (error) {
       let errorMessage = error.message;
 
@@ -138,7 +189,6 @@ export default function App() {
       }
 
       setAuthMessage(errorMessage);
-
     } finally {
       setAuthLoading(false);
     }
@@ -149,9 +199,135 @@ export default function App() {
     try {
       await signOut(auth);
       setUser(null);
+      setChats([]);
+      setActiveChatId(null);
+      setMessages([welcomeMessage]);
       setAuthMessage("");
     } catch (error) {
       setAuthMessage(error.message);
+    }
+  }
+
+  // Save chat to the signed-in user's Firestore account
+  async function saveChat(chatId, chatMessages, title, isNew = false) {
+    if (!user || !chatId) return;
+
+    const chatRef = doc(
+      db,
+      "users",
+      user.uid,
+      "chats",
+      chatId
+    );
+
+    const chatData = {
+      title: title || "New Chat",
+      messages: chatMessages,
+      updatedAt: serverTimestamp()
+    };
+
+    if (isNew) {
+      chatData.createdAt = serverTimestamp();
+    }
+
+    await setDoc(chatRef, chatData, { merge: true });
+
+    setChats((oldChats) => {
+      const updated = {
+        id: chatId,
+        title: title || "New Chat",
+        messages: chatMessages,
+        updatedAt: new Date()
+      };
+
+      const filtered = oldChats.filter((chat) => chat.id !== chatId);
+
+      return [updated, ...filtered];
+    });
+  }
+
+  // Start a new conversation
+  function startNewChat() {
+    setActiveChatId(null);
+    setMessages([welcomeMessage]);
+    setMessage("");
+    setChatError("");
+  }
+
+  // Open an old conversation
+  function openChat(chat) {
+    setActiveChatId(chat.id);
+    setMessages(
+      Array.isArray(chat.messages) && chat.messages.length
+        ? chat.messages
+        : [welcomeMessage]
+    );
+    setChatError("");
+  }
+
+  // Delete a conversation
+  async function deleteChat(chatId) {
+    if (!user) return;
+
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this chat?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteDoc(
+        doc(db, "users", user.uid, "chats", chatId)
+      );
+
+      setChats((old) =>
+        old.filter((chat) => chat.id !== chatId)
+      );
+
+      if (activeChatId === chatId) {
+        startNewChat();
+      }
+    } catch (error) {
+      setChatError("Could not delete chat: " + error.message);
+    }
+  }
+
+  // Clear current conversation
+  async function clearConversation() {
+    if (loading) return;
+
+    if (activeChatId && user) {
+      const confirmed = window.confirm(
+        "Clear this conversation permanently?"
+      );
+
+      if (!confirmed) return;
+
+      try {
+        await deleteDoc(
+          doc(db, "users", user.uid, "chats", activeChatId)
+        );
+
+        setChats((old) =>
+          old.filter((chat) => chat.id !== activeChatId)
+        );
+      } catch (error) {
+        setChatError("Could not clear chat: " + error.message);
+        return;
+      }
+    }
+
+    startNewChat();
+  }
+
+  // Copy AI response
+  async function copyResponse(content) {
+    try {
+      await navigator.clipboard.writeText(content);
+      setChatError("Response copied!");
+      setTimeout(() => setChatError(""), 2000);
+    } catch {
+      setChatError("Copy failed. Please copy the text manually.");
     }
   }
 
@@ -163,15 +339,45 @@ export default function App() {
 
     if (!text || loading) return;
 
-    setMessages((old) => [
-      ...old,
-      { role: "user", content: text }
-    ]);
+    if (!user) {
+      setChatError("Please login to save your chat history.");
+      setShowAuth(true);
+      setAuthMode("login");
+      return;
+    }
 
+    const userMessage = {
+      role: "user",
+      content: text
+    };
+
+    const updatedMessages = [...messages, userMessage];
+
+    setMessages(updatedMessages);
     setMessage("");
     setLoading(true);
+    setChatError("");
+
+    let chatId = activeChatId;
+    const isNew = !chatId;
+    const title = isNew
+      ? text.slice(0, 45) + (text.length > 45 ? "..." : "")
+      : chats.find((chat) => chat.id === chatId)?.title || text.slice(0, 45);
 
     try {
+      // Create a new Firestore chat document when needed
+      if (!chatId) {
+        const newChatRef = doc(
+          collection(db, "users", user.uid, "chats")
+        );
+
+        chatId = newChatRef.id;
+        setActiveChatId(chatId);
+      }
+
+      // Save the user's message immediately
+      await saveChat(chatId, updatedMessages, title, isNew);
+
       const response = await fetch(
         "https://aspido-ai.onrender.com/api/chat",
         {
@@ -189,26 +395,46 @@ export default function App() {
         throw new Error(data.error || "AI request failed");
       }
 
-      setMessages((old) => [
-        ...old,
-        {
-          role: "assistant",
-          content: data.reply
-        },
-      ]);
+      const assistantMessage = {
+        role: "assistant",
+        content: data.reply || "I could not generate a response."
+      };
 
+      const finalMessages = [
+        ...updatedMessages,
+        assistantMessage
+      ];
+
+      setMessages(finalMessages);
+
+      // Save AI response to Firestore
+      await saveChat(chatId, finalMessages, title);
     } catch (error) {
-      setMessages((old) => [
-        ...old,
-        {
-          role: "assistant",
-          content:
-            "Connection error: " +
-            error.message +
-            ". Please check that ASPIDO Backend and Ollama are running.",
-        },
-      ]);
+      const errorMessage = {
+        role: "assistant",
+        content:
+          "Connection error: " +
+          error.message +
+          ". Please check that ASPIDO Backend and Ollama are running."
+      };
 
+      const finalMessages = [
+        ...updatedMessages,
+        errorMessage
+      ];
+
+      setMessages(finalMessages);
+
+      if (chatId) {
+        try {
+          await saveChat(chatId, finalMessages, title, isNew);
+        } catch (saveError) {
+          console.error("Chat save error:", saveError);
+          setChatError(
+            "Chat could not be saved. Check your internet and Firestore Rules."
+          );
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -283,10 +509,7 @@ export default function App() {
                     .toUpperCase()}
                 </button>
 
-                <button
-                  onClick={handleLogout}
-                  title="Logout"
-                >
+                <button onClick={handleLogout} title="Logout">
                   Logout
                 </button>
               </>
@@ -320,97 +543,271 @@ export default function App() {
             flexDirection: "column",
             gap: "18px"
           }}>
-            <div>
-              <h1>ASPIDO AI Chat ✦</h1>
-              <p>Powered by Ollama • llama3.2:3b</p>
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px"
+            }}>
+              <div>
+                <h1>ASPIDO AI Chat ✦</h1>
+                <p>Powered by Ollama • llama3.2:3b</p>
+                <p style={{ color: "#75d6ff", fontSize: "12px", marginTop: "5px" }}>
+                  {user
+                    ? `Logged in as ${user.email} • Chat history sync enabled`
+                    : "Login to save your chat history"}
+                </p>
+              </div>
+
+              <button
+                onClick={startNewChat}
+                style={chatButtonStyle}
+              >
+                + New Chat
+              </button>
             </div>
 
             <div style={{
-              flex: 1,
-              minHeight: "350px",
-              maxHeight: "55vh",
-              overflowY: "auto",
-              padding: "18px",
-              borderRadius: "16px",
-              background: "rgba(20,35,65,0.65)",
-              border: "1px solid rgba(80,150,255,0.25)"
+              display: "grid",
+              gridTemplateColumns: "minmax(180px, 230px) minmax(0, 1fr)",
+              gap: "15px",
+              flex: 1
             }}>
-              {messages.map((item, index) => (
-                <div
-                  key={index}
-                  style={{
-                    display: "flex",
-                    justifyContent:
-                      item.role === "user" ? "flex-end" : "flex-start",
-                    marginBottom: "15px"
-                  }}
-                >
+              {/* Chat History */}
+              <aside style={{
+                padding: "13px",
+                borderRadius: "15px",
+                background: "rgba(10,22,48,0.85)",
+                border: "1px solid rgba(80,150,255,0.25)",
+                minWidth: 0
+              }}>
+                <h3 style={{ fontSize: "14px", marginBottom: "13px" }}>
+                  Chat History
+                </h3>
+
+                {historyLoading ? (
+                  <p style={smallTextStyle}>Loading chats...</p>
+                ) : !user ? (
+                  <p style={smallTextStyle}>
+                    Login to save and view your chats.
+                  </p>
+                ) : chats.length === 0 ? (
+                  <p style={smallTextStyle}>
+                    No saved chats yet. Start a new conversation!
+                  </p>
+                ) : (
                   <div style={{
-                    maxWidth: "80%",
-                    padding: "13px 17px",
-                    borderRadius: "14px",
-                    background:
-                      item.role === "user" ? "#175bd8" : "#172b4b",
-                    color: "white",
-                    whiteSpace: "pre-wrap",
-                    lineHeight: 1.6,
-                    overflowWrap: "anywhere"
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "7px",
+                    maxHeight: "430px",
+                    overflowY: "auto"
                   }}>
-                    <strong style={{
-                      display: "block",
-                      marginBottom: "5px"
-                    }}>
-                      {item.role === "user" ? "You" : "ASPIDO AI"}
-                    </strong>
+                    {chats.map((chat) => (
+                      <div
+                        key={chat.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "8px",
+                          borderRadius: "9px",
+                          background:
+                            activeChatId === chat.id
+                              ? "#173d78"
+                              : "#101e38",
+                          border:
+                            activeChatId === chat.id
+                              ? "1px solid #398bff"
+                              : "1px solid transparent"
+                        }}
+                      >
+                        <button
+                          onClick={() => openChat(chat)}
+                          title={chat.title || "Open chat"}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            textAlign: "left",
+                            background: "transparent",
+                            border: "none",
+                            color: "white",
+                            fontSize: "11px",
+                            padding: "4px"
+                          }}
+                        >
+                          {chat.title || "New Chat"}
+                        </button>
 
-                    {item.content}
+                        <button
+                          onClick={() => deleteChat(chat.id)}
+                          title="Delete chat"
+                          style={{
+                            border: "none",
+                            background: "transparent",
+                            color: "#ff8b9b",
+                            padding: "4px",
+                            fontSize: "15px"
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                </div>
-              ))}
+                )}
+              </aside>
 
-              {loading && (
-                <p style={{ color: "#8fc4ff" }}>
-                  ASPIDO AI is thinking...
-                </p>
-              )}
-            </div>
-
-            <form
-              onSubmit={sendMessage}
-              style={{ display: "flex", gap: "10px" }}
-            >
-              <input
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Ask anything to ASPIDO AI..."
-                disabled={loading}
-                style={{
+              {/* Conversation */}
+              <div style={{
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px"
+              }}>
+                <div style={{
                   flex: 1,
-                  minWidth: 0,
-                  padding: "15px",
-                  borderRadius: "12px",
-                  color: "white",
-                  background: "#142440",
-                  border: "1px solid #315b91",
-                  outline: "none"
-                }}
-              />
+                  minHeight: "350px",
+                  maxHeight: "55vh",
+                  overflowY: "auto",
+                  padding: "18px",
+                  borderRadius: "16px",
+                  background: "rgba(20,35,65,0.65)",
+                  border: "1px solid rgba(80,150,255,0.25)"
+                }}>
+                  {messages.map((item, index) => (
+                    <div
+                      key={index}
+                      style={{
+                        display: "flex",
+                        justifyContent:
+                          item.role === "user" ? "flex-end" : "flex-start",
+                        marginBottom: "15px"
+                      }}
+                    >
+                      <div style={{
+                        maxWidth: "85%",
+                        padding: "13px 17px",
+                        borderRadius: "14px",
+                        background:
+                          item.role === "user" ? "#175bd8" : "#172b4b",
+                        color: "white",
+                        whiteSpace: "pre-wrap",
+                        lineHeight: 1.6,
+                        overflowWrap: "anywhere"
+                      }}>
+                        <div style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "15px",
+                          marginBottom: "5px"
+                        }}>
+                          <strong>
+                            {item.role === "user" ? "You" : "ASPIDO AI"}
+                          </strong>
 
-              <button
-                type="submit"
-                disabled={loading || !message.trim()}
-                style={{
-                  padding: "0 22px",
-                  borderRadius: "12px",
-                  background: "#1769e0",
-                  color: "white",
-                  border: "none",
-                  cursor: "pointer"
-                }}
-              >
-                {loading ? "..." : "Send ➤"}
-              </button>
-            </form>
+                          {item.role === "assistant" && (
+                            <button
+                              onClick={() => copyResponse(item.content)}
+                              title="Copy response"
+                              style={{
+                                background: "transparent",
+                                border: "none",
+                                color: "#8ecbff",
+                                fontSize: "11px"
+                              }}
+                            >
+                              Copy
+                            </button>
+                          )}
+                        </div>
+
+                        {item.content}
+                      </div>
+                    </div>
+                  ))}
+
+                  {loading && (
+                    <p style={{ color: "#8fc4ff" }}>
+                      ASPIDO AI is thinking...
+                    </p>
+                  )}
+                </div>
+
+                {chatError && (
+                  <p style={{
+                    color: chatError.includes("copied")
+                      ? "#55edaa"
+                      : "#ff9999",
+                    fontSize: "12px"
+                  }}>
+                    {chatError}
+                  </p>
+                )}
+
+                <div style={{
+                  display: "flex",
+                  justifyContent: "flex-end"
+                }}>
+                  <button
+                    onClick={clearConversation}
+                    disabled={loading}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid #536b91",
+                      color: "#b9c9e6",
+                      borderRadius: "9px",
+                      padding: "7px 12px",
+                      fontSize: "11px"
+                    }}
+                  >
+                    Clear Conversation
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={sendMessage}
+                  style={{ display: "flex", gap: "10px" }}
+                >
+                  <input
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Ask anything to ASPIDO AI..."
+                    disabled={loading}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: "15px",
+                      borderRadius: "12px",
+                      color: "white",
+                      background: "#142440",
+                      border: "1px solid #315b91",
+                      outline: "none"
+                    }}
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={loading || !message.trim()}
+                    style={{
+                      padding: "0 22px",
+                      borderRadius: "12px",
+                      background: "#1769e0",
+                      color: "white",
+                      border: "none",
+                      cursor: "pointer"
+                    }}
+                  >
+                    {loading ? "..." : "Send ➤"}
+                  </button>
+                </form>
+              </div>
+            </div>
           </section>
 
         ) : active === "Home" ? (
@@ -845,4 +1242,20 @@ const authInputStyle = {
   color: "white",
   outline: "none",
   fontSize: "14px"
+};
+
+const chatButtonStyle = {
+  padding: "11px 17px",
+  borderRadius: "10px",
+  background: "linear-gradient(90deg,#8715ff,#075dff)",
+  border: "1px solid #927aff",
+  color: "white",
+  fontWeight: "700",
+  cursor: "pointer"
+};
+
+const smallTextStyle = {
+  color: "#9caed8",
+  fontSize: "11px",
+  lineHeight: 1.6
 };
