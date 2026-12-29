@@ -28,6 +28,16 @@ ANSWER RULES:
 - Never invent current facts or pretend to have checked live information.
 - If you are uncertain, say so.
 - Reply in the same language as the user.
+
+FORMATTING RULES:
+- Highlight important words and key points using Markdown bold (**text**).
+- Do not make every sentence bold.
+- When asked for a difference or comparison between two things,
+  use a clear Markdown table with exactly two comparison columns.
+- Give suitable column headings, such as "Topic A" and "Topic B".
+- Keep comparison points short, clear and accurate.
+- For normal questions, use headings and bullet points only when useful.
+- Keep answers easy to understand and well-organized.
 `;
 
 function isFounderQuestion(message) {
